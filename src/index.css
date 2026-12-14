@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  :root {
+    --bg-primary: #071426;
+    --bg-secondary: #0B1F36;
+    --bg-elevated: rgba(11, 31, 54, 0.78);
+    --bg-card: rgba(13, 35, 62, 0.72);
+    --border-subtle: rgba(53, 213, 242, 0.16);
+    --border-strong: rgba(53, 213, 242, 0.34);
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --accent-primary: #2979FF;
+    --accent-cyan: #35D5F2;
+    --accent-gold: #D6B46A;
+    --grid-line: rgba(53, 213, 242, 0.06);
+    --base-font-size: 16px;
+  }
+
+  html.light {
+    --bg-primary: #F3F6FB;
+    --bg-secondary: #FFFFFF;
+    --bg-elevated: rgba(255, 255, 255, 0.88);
+    --bg-card: rgba(255, 255, 255, 0.92);
+    --border-subtle: rgba(15, 42, 74, 0.12);
+    --border-strong: rgba(41, 121, 255, 0.35);
+    --text-primary: #0B1F36;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --accent-primary: #2979FF;
+    --accent-cyan: #0891B2;
+    --accent-gold: #B08833;
+    --grid-line: rgba(41, 121, 255, 0.065);
+  }
+
+  html {
+    font-size: var(--base-font-size);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    overflow-x: hidden;
+    min-height: 100dvh;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+}
+
+/* Mathematical Glass & Grid Utilities */
+.math-grid-bg {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.math-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.math-card-hover:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 12px 32px -12px rgba(41, 121, 255, 0.25);
+}
+
+.math-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* Prose & Tiptap Editor Styling */
+.ProseMirror {
+  outline: none;
+  min-height: 320px;
+  color: var(--text-primary);
+  line-height: 1.78;
+}
+
+.ProseMirror h1 {
+  font-size: 1.85rem;
+  font-weight: 700;
+  margin: 1.2rem 0 0.6rem;
+  color: var(--text-primary);
+}
+
+.ProseMirror h2 {
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 1rem 0 0.5rem;
+  color: var(--text-primary);
+}
+
+.ProseMirror p {
+  margin: 0.6rem 0;
+}
+
+.ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.6rem 0;
+}
+
+.ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.6rem 0;
+}
+
+.ProseMirror blockquote {
+  border-left: 3px solid var(--accent-gold);
+  padding-left: 1rem;
+  color: var(--text-secondary);
+  font-style: italic;
+  margin: 0.8rem 0;
+}
+
+.ProseMirror img {
+  max-width: 100%;
+  border-radius: 0.75rem;
+  margin: 1rem auto;
+  border: 1px solid var(--border-subtle);
+}
+
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-muted);
+  pointer-events: none;
+  height: 0;
+}
+
+/* Markdown + KaTeX Rendered Content */
+.math-prose h1, .math-prose h2, .math-prose h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 600;
+  margin-top: 1.15em;
+  margin-bottom: 0.45em;
+}
+.math-prose h1 { font-size: 1.55rem; }
+.math-prose h2 { font-size: 1.25rem; }
+.math-prose h3 { font-size: 1.08rem; }
+.math-prose p { margin: 0.6em 0; line-height: 1.72; }
+.math-prose ul { list-style: disc; padding-left: 1.4rem; margin: 0.5em 0; }
+.math-prose ol { list-style: decimal; padding-left: 1.4rem; margin: 0.5em 0; }
+.math-prose code {
+  background: rgba(53, 213, 242, 0.12);
+  padding: 0.12em 0.4em;
+  border-radius: 0.35rem;
+  font-size: 0.9em;
+}
+.math-prose pre {
+  background: rgba(7, 20, 38, 0.85);
+  border: 1px solid var(--border-subtle);
+  padding: 0.9rem 1rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+  margin: 0.8rem 0;
+}
+html.light .math-prose pre {
+  background: #0F233D;
+  color: #F8FAFC;
+}
+.math-prose blockquote {
+  border-left: 3px solid var(--accent-gold);
+  padding-left: 0.9rem;
+  color: var(--text-secondary);
+  margin: 0.7rem 0;
+}
+.math-prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(53, 213, 242, 0.45);
+}
+
+/* Subtle animations */
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes pulseRing {
+  0% { transform: scale(0.95); opacity: 0.7; }
+  70% { transform: scale(1.06); opacity: 0; }
+  100% { transform: scale(1.06); opacity: 0; }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+/* Mobile bottom nav safe area */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

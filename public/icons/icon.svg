@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071426" />
+      <stop offset="100%" stop-color="#0B1F36" />
+    </linearGradient>
+    <linearGradient id="cyanBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#35D5F2" />
+      <stop offset="100%" stop-color="#2979FF" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F2D794" />
+      <stop offset="100%" stop-color="#D6B46A" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <g opacity="0.16" stroke="#35D5F2" stroke-width="1.5">
+    <line x1="64" y1="128" x2="448" y2="128" />
+    <line x1="64" y1="192" x2="448" y2="192" />
+    <line x1="64" y1="256" x2="448" y2="256" />
+    <line x1="64" y1="320" x2="448" y2="320" />
+    <line x1="64" y1="384" x2="448" y2="384" />
+    <line x1="128" y1="64" x2="128" y2="448" />
+    <line x1="192" y1="64" x2="192" y2="448" />
+    <line x1="256" y1="64" x2="256" y2="448" />
+    <line x1="320" y1="64" x2="320" y2="448" />
+    <line x1="384" y1="64" x2="384" y2="448" />
+  </g>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#gold)" stroke-width="3" stroke-dasharray="8 8" opacity="0.7" />
+  <circle cx="256" cy="256" r="132" fill="none" stroke="url(#cyanBlue)" stroke-width="2" opacity="0.45" />
+  <path
+    d="M158 256c0-40 31-68 65-68 35 0 58 26 78 68 20 42 43 68 78 68 34 0 65-28 65-68s-31-68-65-68c-35 0-58 26-78 68-20 42-43 68-78 68-34 0-65-28-65-68z"
+    transform="translate(-45, 0)"
+    fill="none"
+    stroke="url(#cyanBlue)"
+    stroke-width="22"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="256" cy="256" r="8" fill="url(#gold)" />
+  <text x="256" y="424" text-anchor="middle" font-family="Space Grotesk, Inter, sans-serif" font-size="38" font-weight="700" letter-spacing="6" fill="#F8FAFC">MATH LOK</text>
+</svg>
