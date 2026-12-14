@@ -79,6 +79,12 @@ export type SupportedExtension = (typeof SUPPORTED_FILE_EXTENSIONS)[number];
 
 export type EntityType = 'story' | 'file' | 'note' | 'formula' | 'math_entry';
 export type SearchScopeType = EntityType | 'folder';
+export type StorageProviderKind = 'r2' | 'b2' | 'supabase';
+export type MultiCloudAllocationMode =
+  | 'multi_cloud_r2_b2'
+  | 'r2_only'
+  | 'b2_only'
+  | 'supabase_fallback';
 
 export interface Profile {
   id: string;
@@ -97,20 +103,70 @@ export interface Profile {
   updated_at: string;
 }
 
+export interface ProviderQuotaStatus {
+  provider: StorageProviderKind;
+  label: string;
+  configured: boolean;
+  connected: boolean;
+  missingEnv: string[];
+  bucketName: string;
+  quotaBytes: number;
+  configuredLimitBytes: number;
+  usedBytes: number;
+  remainingBytes: number;
+  fileCount: number;
+  error?: string;
+}
+
+export interface FileTypeCategoryStats {
+  bytes: number;
+  count: number;
+}
+
 export interface StorageSummary {
   provider: string;
   plan: 'free' | 'pro';
+  allocationMode: MultiCloudAllocationMode;
+  apiReachable: boolean;
   quotaBytes: number;
   targetQuotaBytes: number;
+  combinedExternalQuotaBytes: number;
+  combinedExternalTargetBytes: number;
   maxFileBytes: number;
   usedBytes: number;
   remainingBytes: number;
+  allProvidersUsedBytes: number;
   activeFilesBytes: number;
   trashedFilesBytes: number;
   backupsBytes: number;
   coversBytes: number;
+  totalFileCount: number;
+  activeFileCount: number;
+  trashedFileCount: number;
   usagePercent: number;
   statusLevel: 'healthy' | 'warning' | 'critical' | 'full';
+  byCategory: {
+    documents: FileTypeCategoryStats;
+    spreadsheets: FileTypeCategoryStats;
+    images: FileTypeCategoryStats;
+    archives: FileTypeCategoryStats;
+    other: FileTypeCategoryStats;
+  };
+  r2: ProviderQuotaStatus;
+  b2: ProviderQuotaStatus;
+  supabase: {
+    provider: 'supabase';
+    label: string;
+    plan: 'free' | 'pro';
+    configured: boolean;
+    connected: boolean;
+    quotaBytes: number;
+    targetQuotaBytes: number;
+    maxFileBytes: number;
+    usedBytes: number;
+    remainingBytes: number;
+    fileCount: number;
+  };
 }
 
 export interface SearchHistoryItem {
@@ -143,6 +199,7 @@ export interface Story {
   category: StoryCategory;
   status: 'draft' | 'published';
   cover_path: string | null;
+  cover_provider?: StorageProviderKind;
   tags: string[];
   word_count: number;
   reading_time_min: number;
@@ -160,6 +217,9 @@ export interface VaultFile {
   name: string;
   original_name: string;
   storage_path: string;
+  storage_provider?: StorageProviderKind;
+  storage_bucket?: string;
+  object_etag?: string | null;
   mime_type: string;
   extension: string;
   size_bytes: number;
@@ -294,6 +354,8 @@ export interface BackupRecord {
   id: string;
   user_id: string;
   storage_path: string;
+  storage_provider?: StorageProviderKind;
+  storage_bucket?: string;
   size_bytes: number;
   item_counts: Record<string, number>;
   checksum: string;

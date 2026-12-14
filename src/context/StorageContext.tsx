@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useAuth } from './AuthContext';
 import {
   DEFAULT_FREE_QUOTA_BYTES,
-  TARGET_100GB_BYTES,
   fetchStorageSummary,
   parseStorageSummary,
 } from '../lib/storage';
@@ -20,7 +19,7 @@ const DEFAULT_SUMMARY = parseStorageSummary({
   provider: 'supabase',
   plan: 'free',
   quota_bytes: DEFAULT_FREE_QUOTA_BYTES,
-  target_quota_bytes: TARGET_100GB_BYTES,
+  target_quota_bytes: 21474836480,
   used_bytes: 0,
 });
 
@@ -56,16 +55,26 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const validateUploadCapacity = useCallback(
     async (incomingBytes: number) => {
       const latest = await refreshStorage();
+      if (incomingBytes <= 0) {
+        return { allowed: false, reason: 'Empty (0 byte) files cannot be uploaded.' };
+      }
       if (incomingBytes > latest.maxFileBytes) {
         return {
           allowed: false,
-          reason: `File size (${formatBytes(incomingBytes)}) exceeds the ${formatBytes(latest.maxFileBytes)} per-file limit on the ${latest.plan} plan.`,
+          reason: `File size (${formatBytes(incomingBytes)}) exceeds the ${formatBytes(latest.maxFileBytes)} per-file limit on active storage.`,
         };
       }
-      if (latest.usedBytes + incomingBytes > latest.quotaBytes) {
+
+      const hasExternal = latest.r2.connected || latest.b2.connected;
+      const fitsTarget = hasExternal
+        ? (latest.r2.connected && latest.r2.remainingBytes >= incomingBytes) ||
+          (latest.b2.connected && latest.b2.remainingBytes >= incomingBytes)
+        : latest.supabase.remainingBytes >= incomingBytes;
+
+      if (!fitsTarget) {
         return {
           allowed: false,
-          reason: `Not enough cloud storage remaining (${formatBytes(latest.remainingBytes)} free of ${formatBytes(latest.quotaBytes)}). Empty Trash or upgrade to Supabase Pro (100 GB).`,
+          reason: `Storage limit reached: file needs ${formatBytes(incomingBytes)}, only ${formatBytes(latest.remainingBytes)} remaining across configured providers. Empty Trash or free up storage.`,
         };
       }
       return { allowed: true };

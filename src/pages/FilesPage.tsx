@@ -29,10 +29,12 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { useToast } from '../context/ToastContext';
-import { formatBytes, formatRelativeDate, logActivity, markItemViewed, sanitizeFilename } from '../lib/activity';
+import { formatBytes, formatRelativeDate, logActivity, markItemViewed } from '../lib/activity';
 import {
+  copyStoredFile,
+  downloadStoredBlob,
   getExtension,
-  getSignedUrl,
+  getSignedFileAccess,
   uploadFileWithProgress,
   validateVaultFile,
 } from '../lib/storage';
@@ -73,6 +75,7 @@ export const FilesPage: React.FC = () => {
   const [moveTargetFolderId, setMoveTargetFolderId] = useState<string>('');
   const [previewFile, setPreviewFile] = useState<VaultFile | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewProxyUrl, setPreviewProxyUrl] = useState<string | null>(null);
   const [lastTrashedFile, setLastTrashedFile] = useState<VaultFile | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,8 +117,15 @@ export const FilesPage: React.FC = () => {
     async (file: VaultFile) => {
       if (!user) return;
       try {
-        const signed = await getSignedUrl('vault-files', file.storage_path, 3600);
-        setPreviewUrl(signed);
+        const access = await getSignedFileAccess({
+          fileId: file.id,
+          bucket: file.storage_bucket || 'vault-files',
+          storagePath: file.storage_path,
+          provider: file.storage_provider ?? 'supabase',
+          expiresInSeconds: 900,
+        });
+        setPreviewUrl(access.signedUrl);
+        setPreviewProxyUrl(access.proxyUrl);
         setPreviewFile(file);
         await markItemViewed({
           userId: user.id,
@@ -184,10 +194,11 @@ export const FilesPage: React.FC = () => {
       ]);
 
       try {
-        const { storagePath } = await uploadFileWithProgress({
+        const { storagePath, provider, bucket, etag, allocationReason } = await uploadFileWithProgress({
           bucket: 'vault-files',
           userId: user.id,
           file,
+          uploadKind: 'vault',
           onProgress: (percent) => {
             setUploads((prev) =>
               prev.map((u) => (u.id === taskId ? { ...u, progress: percent } : u))
@@ -204,6 +215,9 @@ export const FilesPage: React.FC = () => {
             name: file.name,
             original_name: file.name,
             storage_path: storagePath,
+            storage_provider: provider,
+            storage_bucket: bucket,
+            object_etag: etag,
             mime_type: file.type || 'application/octet-stream',
             extension: ext,
             size_bytes: file.size,
@@ -224,9 +238,17 @@ export const FilesPage: React.FC = () => {
           entityType: 'file',
           entityId: inserted.id,
           entityTitle: inserted.name,
-          details: { size_bytes: inserted.size_bytes, extension: inserted.extension },
+          details: {
+            size_bytes: inserted.size_bytes,
+            extension: inserted.extension,
+            storage_provider: provider,
+            allocation_reason: allocationReason,
+          },
         });
         await refreshStorage();
+        if (allocationReason === 'overflow_b2') {
+          notify('Stored on Backblaze B2 (Overflow)', `"${file.name}" automatically routed to B2 overflow storage.`, 'info');
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Upload failed';
         setUploads((prev) =>
@@ -310,34 +332,16 @@ export const FilesPage: React.FC = () => {
       return;
     }
     try {
-      const destPath = `${user.id}/${crypto.randomUUID()}-copy-${sanitizeFilename(file.original_name)}`;
-      const { error: copyErr } = await supabase.storage
-        .from('vault-files')
-        .copy(file.storage_path, destPath);
-      if (copyErr) throw copyErr;
-
-      const copyName = `Copy of ${file.name}`;
-      const { data, error: insertErr } = await supabase
-        .from('files')
-        .insert({
-          user_id: user.id,
-          folder_id: file.folder_id,
-          name: copyName,
-          original_name: file.original_name,
-          storage_path: destPath,
-          mime_type: file.mime_type,
-          extension: file.extension,
-          size_bytes: file.size_bytes,
-          tags: file.tags,
-          description: file.description,
-        })
-        .select()
-        .single();
-
-      if (insertErr || !data) throw insertErr ?? new Error('Insert failed');
-      setFiles((prev) => [data as VaultFile, ...prev]);
+      const { file: copied, allocationReason } = await copyStoredFile(file.id);
+      setFiles((prev) => [copied, ...prev]);
       await refreshStorage();
-      notify('File copied', `Created "${copyName}".`, 'success');
+      notify(
+        'File copied',
+        allocationReason === 'overflow_b2'
+          ? `Created "${copied.name}" in Backblaze B2 overflow.`
+          : `Created "${copied.name}".`,
+        'success'
+      );
     } catch (err) {
       notify('Copy failed', err instanceof Error ? err.message : 'Storage copy error', 'error');
     }
@@ -345,11 +349,14 @@ export const FilesPage: React.FC = () => {
 
   const handleDownloadFile = async (file: VaultFile) => {
     try {
-      const { data, error } = await supabase.storage
-        .from('vault-files')
-        .download(file.storage_path);
-      if (error || !data) throw error ?? new Error('Download failed');
-      const url = URL.createObjectURL(data);
+      const blob = await downloadStoredBlob({
+        fileId: file.id,
+        bucket: file.storage_bucket || 'vault-files',
+        storagePath: file.storage_path,
+        provider: file.storage_provider ?? 'supabase',
+        filename: file.name,
+      });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = file.name;
@@ -551,7 +558,8 @@ export const FilesPage: React.FC = () => {
 
       {/* Compact Live Storage Status Bar */}
       <div className="math-card rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-[#35D5F2]/20">
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-mono text-[#35D5F2]">{storageSummary.provider}</span>
           <span className="font-mono text-slate-300">
             Used: <strong className="text-[#35D5F2]">{formatBytes(storageSummary.usedBytes)}</strong> of{' '}
             <strong>{formatBytes(storageSummary.quotaBytes)}</strong>
@@ -795,8 +803,15 @@ export const FilesPage: React.FC = () => {
                     >
                       {file.name}
                     </button>
-                    <div className="text-[11px] font-mono text-slate-400">
-                      {file.extension.toUpperCase()} • {formatBytes(file.size_bytes)}
+                    <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
+                      <span>{file.extension.toUpperCase()} • {formatBytes(file.size_bytes)}</span>
+                      <span className="rounded bg-slate-900/80 border border-[#35D5F2]/20 px-1.5 py-0.2 text-[9px] uppercase text-[#35D5F2]">
+                        {file.storage_provider === 'r2'
+                          ? 'R2'
+                          : file.storage_provider === 'b2'
+                          ? 'B2'
+                          : 'Vault'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -898,7 +913,10 @@ export const FilesPage: React.FC = () => {
                     </button>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-slate-400">
-                    {file.extension.toUpperCase()}
+                    {file.extension.toUpperCase()}{' '}
+                    <span className="ml-1 rounded bg-slate-900/80 border border-[#35D5F2]/20 px-1.5 py-0.5 text-[9px] uppercase text-[#35D5F2]">
+                      {file.storage_provider === 'r2' ? 'R2' : file.storage_provider === 'b2' ? 'B2' : 'Vault'}
+                    </span>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs">{formatBytes(file.size_bytes)}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">
@@ -1056,9 +1074,11 @@ export const FilesPage: React.FC = () => {
       <FilePreviewModal
         file={previewFile}
         signedUrl={previewUrl}
+        proxyUrl={previewProxyUrl}
         onClose={() => {
           setPreviewFile(null);
           setPreviewUrl(null);
+          setPreviewProxyUrl(null);
         }}
         onDownload={handleDownloadFile}
       />

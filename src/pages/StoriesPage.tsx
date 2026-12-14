@@ -78,6 +78,7 @@ export const StoriesPage: React.FC = () => {
   const [status, setStatus] = useState<'draft' | 'published'>('draft');
   const [tagsRaw, setTagsRaw] = useState('');
   const [coverPath, setCoverPath] = useState<string | null>(null);
+  const [coverProvider, setCoverProvider] = useState<'r2' | 'b2' | 'supabase'>('supabase');
   const [contentHtml, setContentHtml] = useState('<p></p>');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -119,12 +120,13 @@ export const StoriesPage: React.FC = () => {
       const list = (data ?? []) as Story[];
       setStories(list);
       // Resolve signed URLs for cover images
-      const paths = list.filter((s) => s.cover_path).map((s) => s.cover_path!);
-      if (paths.length > 0) {
+      const storiesWithCovers = list.filter((s) => s.cover_path);
+      if (storiesWithCovers.length > 0) {
         const entries = await Promise.all(
-          paths.map(async (p) => {
+          storiesWithCovers.map(async (s) => {
+            const p = s.cover_path!;
             try {
-              const url = await getSignedUrl('story-covers', p, 3600);
+              const url = await getSignedUrl('story-covers', p, 3600, s.cover_provider ?? 'supabase');
               return [p, url] as const;
             } catch {
               return [p, ''] as const;
@@ -150,6 +152,7 @@ export const StoriesPage: React.FC = () => {
       setStatus(story.status);
       setTagsRaw((story.tags ?? []).join(', '));
       setCoverPath(story.cover_path);
+      setCoverProvider(story.cover_provider ?? 'supabase');
       setContentHtml(story.content_html || '<p></p>');
       editor?.commands.setContent(story.content_html || '<p></p>', { emitUpdate: false });
       setDirty(false);
@@ -236,6 +239,7 @@ export const StoriesPage: React.FC = () => {
           category,
           status,
           cover_path: coverPath,
+          cover_provider: coverProvider,
           tags,
           content_html: html,
           content_text: stats.plainText,
@@ -289,7 +293,7 @@ export const StoriesPage: React.FC = () => {
         notify('Story saved', `"${updated.title}" synced to cloud.`, 'success');
       }
     },
-    [user, selectedStory, editor, contentHtml, tagsRaw, title, description, category, status, coverPath, notify]
+    [user, selectedStory, editor, contentHtml, tagsRaw, title, description, category, status, coverPath, coverProvider, notify]
   );
 
   // Auto-save after 2s idle when dirty
@@ -358,14 +362,16 @@ export const StoriesPage: React.FC = () => {
   const handleUploadCover = async (file: File) => {
     if (!user) return;
     try {
-      const { storagePath } = await uploadFileWithProgress({
+      const { storagePath, provider } = await uploadFileWithProgress({
         bucket: 'story-covers',
         userId: user.id,
         file,
+        uploadKind: 'cover',
       });
-      const signed = await getSignedUrl('story-covers', storagePath, 3600);
+      const signed = await getSignedUrl('story-covers', storagePath, 3600, provider);
       setCoverUrls((prev) => ({ ...prev, [storagePath]: signed }));
       setCoverPath(storagePath);
+      setCoverProvider(provider);
       setDirty(true);
       await refreshStorage();
       notify('Cover uploaded', 'Story cover saved to cloud storage.', 'success');
@@ -377,12 +383,13 @@ export const StoriesPage: React.FC = () => {
   const handleInsertInlineImage = async (file: File) => {
     if (!user || !editor) return;
     try {
-      const { storagePath } = await uploadFileWithProgress({
+      const { storagePath, provider } = await uploadFileWithProgress({
         bucket: 'story-covers',
         userId: user.id,
         file,
+        uploadKind: 'cover',
       });
-      const signed = await getSignedUrl('story-covers', storagePath, 86400);
+      const signed = await getSignedUrl('story-covers', storagePath, 604800, provider);
       editor.chain().focus().setImage({ src: signed, alt: file.name }).run();
       setDirty(true);
       await refreshStorage();

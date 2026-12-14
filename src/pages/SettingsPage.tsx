@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { useToast } from '../context/ToastContext';
 import { formatBytes } from '../lib/activity';
+import { downloadStoredBlob } from '../lib/storage';
 import { StorageMeterCard } from '../components/storage/StorageMeterCard';
 import {
   createVerifiedCloudBackup,
@@ -40,7 +41,7 @@ const ACCENTS = [
 
 export const SettingsPage: React.FC = () => {
   const { user, profile, updateProfile, updatePassword, signOut } = useAuth();
-  const { summary: storageSummary, refreshStorage } = useStorage();
+  const { summary: storageSummary, loading: storageLoading, refreshStorage } = useStorage();
   const { notify, confirm } = useToast();
 
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '');
@@ -145,8 +146,12 @@ export const SettingsPage: React.FC = () => {
 
     setRestoring(true);
     try {
-      const { data, error } = await supabase.storage.from('vault-files').download(record.storage_path);
-      if (error || !data) throw error ?? new Error('Download failed');
+      const data = await downloadStoredBlob({
+        bucket: record.storage_bucket || 'vault-files',
+        storagePath: record.storage_path,
+        provider: record.storage_provider ?? 'supabase',
+        filename: 'backup.json',
+      });
       const parsed = JSON.parse(await data.text()) as Partial<UniverseExportPayload>;
       const { restoredCount } = await restoreFromUniversePayload(user.id, parsed);
       notify('Restore complete', `Restored ${restoredCount} records from verified cloud backup.`, 'success');
@@ -315,7 +320,11 @@ export const SettingsPage: React.FC = () => {
 
       {/* 3. Storage & Verified Backup / Restore */}
       <div className="space-y-4">
-        <StorageMeterCard summary={storageSummary} />
+        <StorageMeterCard
+          summary={storageSummary}
+          refreshing={storageLoading}
+          onRefresh={() => refreshStorage()}
+        />
 
         <div className="math-card rounded-2xl p-5 space-y-5">
           <div className="flex items-center justify-between">
@@ -329,7 +338,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <p className="text-[11px] text-slate-400">
-            Cloud backups upload to your private Supabase Storage bucket and verify SHA-256 readback before recording in the Backup Ledger.
+            Cloud backups store automatically across your active cloud storage tier (Cloudflare R2 → Backblaze B2 overflow → Supabase fallback) and verify SHA-256 readback before recording in the Backup Ledger.
           </p>
 
         <div className="flex flex-wrap gap-2.5">

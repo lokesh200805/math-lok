@@ -612,16 +612,20 @@ export const WorkspacePage: React.FC = () => {
     if (!user) return;
     try {
       const file = new File([blob], fileName, { type: 'image/png' });
-      const { storagePath } = await uploadFileWithProgress({
+      const { storagePath, provider, bucket, etag } = await uploadFileWithProgress({
         bucket: 'vault-files',
         userId: user.id,
         file,
+        uploadKind: 'vault',
       });
       await supabase.from('files').insert({
         user_id: user.id,
         name: fileName,
         original_name: fileName,
         storage_path: storagePath,
+        storage_provider: provider,
+        storage_bucket: bucket,
+        object_etag: etag,
         mime_type: 'image/png',
         extension: 'png',
         size_bytes: file.size,

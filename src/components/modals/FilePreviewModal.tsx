@@ -4,12 +4,14 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { VaultFile } from '../../types/database';
 import { formatBytes } from '../../lib/activity';
+import { fetchAuthorizedFileResponse } from '../../lib/storage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 interface FilePreviewModalProps {
   file: VaultFile | null;
   signedUrl: string | null;
+  proxyUrl?: string | null;
   onClose: () => void;
   onDownload: (file: VaultFile) => void;
 }
@@ -17,6 +19,7 @@ interface FilePreviewModalProps {
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   file,
   signedUrl,
+  proxyUrl,
   onClose,
   onDownload,
 }) => {
@@ -25,6 +28,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
   // Text / HTML / Table / ZIP / PPTX previews
   const [textContent, setTextContent] = useState<string>('');
+  const [imageObjectUrl, setImageObjectUrl] = useState<string | null>(null);
   const [docxHtml, setDocxHtml] = useState<string>('');
   const [tableRows, setTableRows] = useState<string[][]>([]);
   const [zipEntries, setZipEntries] = useState<Array<{ name: string; size: number }>>([]);
@@ -45,6 +49,10 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     setLoading(true);
     setErrorMsg(null);
     setTextContent('');
+    setImageObjectUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     setDocxHtml('');
     setTableRows([]);
     setZipEntries([]);
@@ -59,7 +67,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           return;
         }
 
-        const response = await fetch(signedUrl);
+        const response = await fetchAuthorizedFileResponse(signedUrl, proxyUrl);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
         if (ext === 'pdf') {
@@ -129,7 +137,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     return () => {
       active = false;
     };
-  }, [file, signedUrl]);
+  }, [file, signedUrl, proxyUrl]);
 
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
@@ -160,7 +168,12 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
         <div className="min-w-0">
           <h3 className="font-display font-semibold text-sm sm:text-base truncate">{file.name}</h3>
           <p className="text-[11px] font-mono text-slate-400">
-            {ext.toUpperCase()} • {formatBytes(file.size_bytes)}
+            {ext.toUpperCase()} • {formatBytes(file.size_bytes)} •{' '}
+            {file.storage_provider === 'r2'
+              ? 'Cloudflare R2'
+              : file.storage_provider === 'b2'
+              ? 'Backblaze B2'
+              : 'Supabase Vault'}
           </p>
         </div>
 
@@ -225,10 +238,18 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           </div>
         )}
 
-        {!loading && !errorMsg && isImage && signedUrl && (
+        {!loading && !errorMsg && isImage && (imageObjectUrl || signedUrl) && (
           <img
-            src={signedUrl}
+            src={imageObjectUrl || signedUrl!}
             alt={file.name}
+            onError={() => {
+              if (!imageObjectUrl && proxyUrl && signedUrl) {
+                fetchAuthorizedFileResponse(signedUrl, proxyUrl)
+                  .then((r) => r.blob())
+                  .then((blob) => setImageObjectUrl(URL.createObjectURL(blob)))
+                  .catch(() => setErrorMsg('Could not load image preview.'));
+              }
+            }}
             className="max-h-full max-w-full rounded-2xl border border-[#35D5F2]/25 object-contain shadow-2xl"
           />
         )}

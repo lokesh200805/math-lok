@@ -43,7 +43,7 @@ interface RecentItem {
 
 export const DashboardPage: React.FC = () => {
   const { user, profile } = useAuth();
-  const { summary: storageSummary, refreshStorage } = useStorage();
+  const { summary: storageSummary, loading: storageLoading, refreshStorage } = useStorage();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
@@ -357,6 +357,8 @@ export const DashboardPage: React.FC = () => {
       <StorageMeterCard
         summary={storageSummary}
         compact
+        refreshing={storageLoading}
+        onRefresh={() => refreshStorage()}
         onManageClick={() => navigate('/settings')}
       />
 

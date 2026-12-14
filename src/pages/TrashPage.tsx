@@ -5,7 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { useToast } from '../context/ToastContext';
 import { logActivity } from '../lib/activity';
-import type { EntityType } from '../types/database';
+import { deleteStoredObjects } from '../lib/storage';
+import type { EntityType, StorageProviderKind } from '../types/database';
 
 interface TrashedItem {
   id: string;
@@ -14,7 +15,10 @@ interface TrashedItem {
   subtitle: string;
   deleted_at: string;
   storage_path?: string;
+  storage_provider?: StorageProviderKind;
+  storage_bucket?: string;
   cover_path?: string | null;
+  cover_provider?: StorageProviderKind;
 }
 
 const TABLE_MAP: Record<EntityType, string> = {
@@ -37,8 +41,8 @@ export const TrashPage: React.FC = () => {
     if (!user) return;
     setLoading(true);
     const [stories, files, notes, formulas, math] = await Promise.all([
-      supabase.from('stories').select('id, title, category, deleted_at, cover_path').eq('user_id', user.id).not('deleted_at', 'is', null),
-      supabase.from('files').select('id, name, extension, deleted_at, storage_path').eq('user_id', user.id).not('deleted_at', 'is', null),
+      supabase.from('stories').select('id, title, category, deleted_at, cover_path, cover_provider').eq('user_id', user.id).not('deleted_at', 'is', null),
+      supabase.from('files').select('id, name, extension, deleted_at, storage_path, storage_provider, storage_bucket').eq('user_id', user.id).not('deleted_at', 'is', null),
       supabase.from('notes').select('id, title, template, deleted_at').eq('user_id', user.id).not('deleted_at', 'is', null),
       supabase.from('formulas').select('id, name, subject, deleted_at').eq('user_id', user.id).not('deleted_at', 'is', null),
       supabase.from('math_entries').select('id, title, subject, deleted_at').eq('user_id', user.id).not('deleted_at', 'is', null),
@@ -52,6 +56,7 @@ export const TrashPage: React.FC = () => {
         subtitle: `Story • ${s.category}`,
         deleted_at: s.deleted_at!,
         cover_path: s.cover_path,
+        cover_provider: (s.cover_provider as StorageProviderKind | undefined) ?? 'supabase',
       })),
       ...(files.data ?? []).map((f) => ({
         id: f.id,
@@ -60,6 +65,8 @@ export const TrashPage: React.FC = () => {
         subtitle: `File • ${f.extension.toUpperCase()}`,
         deleted_at: f.deleted_at!,
         storage_path: f.storage_path,
+        storage_provider: (f.storage_provider as StorageProviderKind | undefined) ?? 'supabase',
+        storage_bucket: f.storage_bucket || 'vault-files',
       })),
       ...(notes.data ?? []).map((n) => ({
         id: n.id,
@@ -116,12 +123,22 @@ export const TrashPage: React.FC = () => {
   };
 
   const destroyStorageObject = async (item: TrashedItem) => {
+    const targets: Array<{ provider?: StorageProviderKind; bucket?: string; storagePath: string }> = [];
     if (item.type === 'file' && item.storage_path) {
-      await supabase.storage.from('vault-files').remove([item.storage_path]);
+      targets.push({
+        provider: item.storage_provider ?? 'supabase',
+        bucket: item.storage_bucket || 'vault-files',
+        storagePath: item.storage_path,
+      });
     }
     if (item.type === 'story' && item.cover_path) {
-      await supabase.storage.from('story-covers').remove([item.cover_path]);
+      targets.push({
+        provider: item.cover_provider ?? 'supabase',
+        bucket: 'story-covers',
+        storagePath: item.cover_path,
+      });
     }
+    await deleteStoredObjects(targets);
   };
 
   const handlePermanentDelete = async (item: TrashedItem) => {
@@ -160,10 +177,23 @@ export const TrashPage: React.FC = () => {
     });
     if (!ok) return;
 
-    const vaultPaths = items.filter((i) => i.type === 'file' && i.storage_path).map((i) => i.storage_path!);
-    const coverPaths = items.filter((i) => i.type === 'story' && i.cover_path).map((i) => i.cover_path!);
-    if (vaultPaths.length > 0) await supabase.storage.from('vault-files').remove(vaultPaths);
-    if (coverPaths.length > 0) await supabase.storage.from('story-covers').remove(coverPaths);
+    const targets: Array<{ provider?: StorageProviderKind; bucket?: string; storagePath: string }> = [
+      ...items
+        .filter((i) => i.type === 'file' && i.storage_path)
+        .map((i) => ({
+          provider: i.storage_provider ?? 'supabase',
+          bucket: i.storage_bucket || 'vault-files',
+          storagePath: i.storage_path!,
+        })),
+      ...items
+        .filter((i) => i.type === 'story' && i.cover_path)
+        .map((i) => ({
+          provider: i.cover_provider ?? 'supabase',
+          bucket: 'story-covers',
+          storagePath: i.cover_path!,
+        })),
+    ];
+    if (targets.length > 0) await deleteStoredObjects(targets);
 
     await Promise.all(
       (Object.values(TABLE_MAP) as string[]).map((tbl) =>

@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { logActivity, sanitizeFilename, sha256Hex } from './activity';
-import { assertStorageSpaceAvailable } from './storage';
+import { assertStorageSpaceAvailable, downloadStoredBlob, uploadFileWithProgress } from './storage';
 import type { BackupRecord, Story } from '../types/database';
 
 function htmlToParagraphs(html: string): Array<{ type: 'h1' | 'h2' | 'p' | 'li'; text: string }> {
@@ -239,27 +239,26 @@ export async function createVerifiedCloudBackup(userId: string): Promise<BackupR
   const payload = await gatherUniverseExport(userId);
   const jsonText = JSON.stringify(payload, null, 2);
   const checksum = await sha256Hex(jsonText);
-  const blob = new Blob([jsonText], { type: 'application/json' });
-  await assertStorageSpaceAvailable(blob.size);
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const storagePath = `${userId}/_backups/mathlok-backup-${timestamp}.json`;
+  const backupFile = new File([jsonText], `mathlok-backup-${timestamp}.json`, {
+    type: 'application/json',
+  });
+  await assertStorageSpaceAvailable(backupFile.size);
 
-  const { error: uploadError } = await supabase.storage
-    .from('vault-files')
-    .upload(storagePath, blob, { contentType: 'application/json', upsert: false });
+  const uploaded = await uploadFileWithProgress({
+    bucket: 'vault-files',
+    userId,
+    file: backupFile,
+    uploadKind: 'backup',
+  });
 
-  if (uploadError) {
-    throw new Error(`Backup upload failed: ${uploadError.message}`);
-  }
-
-  // Verify the uploaded object can actually be downloaded and matches SHA-256 checksum
-  const { data: downloadedBlob, error: downloadError } = await supabase.storage
-    .from('vault-files')
-    .download(storagePath);
-
-  if (downloadError || !downloadedBlob) {
-    throw new Error(`Backup verification download failed: ${downloadError?.message ?? 'Missing blob'}`);
-  }
+  // Verify uploaded object can actually be read back and matches SHA-256 checksum
+  const downloadedBlob = await downloadStoredBlob({
+    bucket: uploaded.bucket,
+    storagePath: uploaded.storagePath,
+    provider: uploaded.provider,
+    filename: backupFile.name,
+  });
 
   const downloadedText = await downloadedBlob.text();
   const verifiedChecksum = await sha256Hex(downloadedText);
@@ -280,7 +279,9 @@ export async function createVerifiedCloudBackup(userId: string): Promise<BackupR
     .from('backups')
     .insert({
       user_id: userId,
-      storage_path: storagePath,
+      storage_path: uploaded.storagePath,
+      storage_provider: uploaded.provider,
+      storage_bucket: uploaded.bucket,
       size_bytes: downloadedBlob.size,
       item_counts: itemCounts,
       checksum,
@@ -303,8 +304,8 @@ export async function createVerifiedCloudBackup(userId: string): Promise<BackupR
     action: 'backed_up',
     entityType: 'system',
     entityId: record.id,
-    entityTitle: `Verified Cloud Backup (${Object.values(itemCounts).reduce((a, b) => a + b, 0)} items)`,
-    details: { checksum, size_bytes: downloadedBlob.size },
+    entityTitle: `Verified Cloud Backup (${Object.values(itemCounts).reduce((a, b) => a + b, 0)} items • ${uploaded.provider.toUpperCase()})`,
+    details: { checksum, size_bytes: downloadedBlob.size, storage_provider: uploaded.provider },
   });
 
   return record as BackupRecord;
